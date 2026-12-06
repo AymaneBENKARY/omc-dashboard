@@ -110,7 +110,7 @@ def get_uptime(host, username, password):
     except requests.exceptions.ConnectionError:
         return "N/A"
 
-def check_reachebility(host, username, password):
+def check_reachability(host, username, password):
 
     headers = {
         'Content-Type': 'application/yang-data+json',
@@ -167,7 +167,10 @@ with st.container(border=True):
     uploaded_file = st.file_uploader("Upload a testbed file that contains divces names and credentials", type=["json"])
 if uploaded_file is not None:
     testbed = json.load(uploaded_file)
+    devices_list = [{"name": device["name"], "host": device["host"], "user": device["username"], "pass": device["password"]} for device in testbed["devices"]]
     devices_names = [device["name"] for device in testbed["devices"]]
+    reachability_results = pcall(check_reachability,iargs=[(d["host"], d["user"], d["pass"]) for d in devices_list])
+    reachability_map = {d["name"]: is_up for d, is_up in zip(devices_list, reachability_results)}
 
     if st.session_state.get("last_uploaded_id") != uploaded_file.file_id:
         st.toast(f"Found {len(testbed["devices"])} devices in testbed", icon="✅")
@@ -182,7 +185,7 @@ if uploaded_file is not None:
                 host = get_host_from_name(device, testbed)
                 username = get_username_from_name(device, testbed)
                 password = get_password_from_name(device, testbed)
-                if check_reachebility(host, username, password):
+                if reachability_map[device]:
                     interfaces = get_interfaces(host, username, password)
                     ospf = get_ospf(host, username, password)
                     data.append({
@@ -210,7 +213,7 @@ if uploaded_file is not None:
             username = get_username_from_name(selected_device, testbed)
             password = get_password_from_name(selected_device, testbed)
             interfaces_tab, ospf_tab, bgp_tab = st.tabs(["Interfaces", "OSPF", "BGP"])
-            if check_reachebility(host, username, password):   
+            if reachability_map[selected_device]:   
                 interfaces_raw = get_interfaces_raw(host=host, username=username, password=password)
                 for interface in interfaces_raw:
                     if "ietf-ip:ipv4" in interface and "address" in interface["ietf-ip:ipv4"]:
@@ -244,60 +247,65 @@ if uploaded_file is not None:
 
 
                     """)
-
+                
                 ospf_raw = get_ospf_raw(host=host, username=username, password=password)
-                ospf_tab.caption(f"Area ID: {ospf_raw['area-id']}")
+                try:
+                    ospf_tab.caption(f"Area ID: {ospf_raw['area-id']}")
+                    for ospf_int in ospf_raw['ospf-interface']:
 
-                for ospf_int in ospf_raw['ospf-interface']:
+                        if "ospf-neighbor" in ospf_int:
+                            neighbor_id = ospf_int['ospf-neighbor'][0]['neighbor-id']
+                            neighbor_address = ospf_int['ospf-neighbor'][0]['address']
+                            neighbor_state = ospf_int['ospf-neighbor'][0]['state']
+                        else:
+                            neighbor_id = "No OSPF Neighbors"
+                            neighbor_address = "No OSPF Neighbors"
+                            neighbor_state = "No OSPF Neighbors"
 
-                    if "ospf-neighbor" in ospf_int:
-                        neighbor_id = ospf_int['ospf-neighbor'][0]['neighbor-id']
-                        neighbor_address = ospf_int['ospf-neighbor'][0]['address']
-                        neighbor_state = ospf_int['ospf-neighbor'][0]['state']
+                        ospf_tab.markdown(f"""
+                        - Interface {ospf_int['name']}:
+                            - Status:  {'Up' if ospf_int['enable'] == True else 'Down'}
+                            - Is Passive:  {'Yes' if ospf_int['passive'] else 'No'}
+                            - Cost:  {ospf_int['cost']}
+                            - Hello Interval:  {ospf_int['hello-interval']}
+                            - Dead Interval: {ospf_int['dead-interval']}
+                            - Neighbor ID:  {neighbor_id}
+                            - Neighbor Address:  {neighbor_address}
+                            - Neighbor State:  {neighbor_state}
+
+
+                        """)
+                except TypeError:
+                    ospf_tab.caption("No OSPF Data Available")
+
+                try:
+                    bgp_raw = get_bgp_raw(host=host, username=username, password=password)
+
+                    if "address-families" in bgp_raw and "address-family" in bgp_raw["address-families"] and "bgp-route-vrfs" in bgp_raw:
+                        router_id = bgp_raw["address-families"]["address-family"][0]["router-id"]
+                        a_s = bgp_raw["address-families"]["address-family"][0]["local-as"]
+                        active_vrfs = [vrf["vrf"] for vrf in bgp_raw["bgp-route-vrfs"]["bgp-route-vrf"]]
+
+                        bgp_tab.markdown(f"""
+                                            - Router ID:  {router_id}
+                                            - AS:  {a_s}
+                                            - Active VRFs:  {',  '.join(active_vrfs) if isinstance(active_vrfs, list) else active_vrfs}
+                                        """)
                     else:
-                        neighbor_id = "No OSPF Neighbors"
-                        neighbor_address = "No OSPF Neighbors"
-                        neighbor_state = "No OSPF Neighbors"
+                        bgp_tab.caption("No BGP Data found")
 
-                    ospf_tab.markdown(f"""
-                    - Interface {ospf_int['name']}:
-                        - Status:  {'Up' if ospf_int['enable'] == True else 'Down'}
-                        - Is Passive:  {'Yes' if ospf_int['passive'] else 'No'}
-                        - Cost:  {ospf_int['cost']}
-                        - Hello Interval:  {ospf_int['hello-interval']}
-                        - Dead Interval: {ospf_int['dead-interval']}
-                        - Neighbor ID:  {neighbor_id}
-                        - Neighbor Address:  {neighbor_address}
-                        - Neighbor State:  {neighbor_state}
-
-
+                    
+                    for bgp_neighbor in bgp_raw["neighbors"]["neighbor"]:
+                        neighbor_id = bgp_neighbor["neighbor-id"]
+                        neighbor_state = bgp_neighbor["connection"]["state"]
+                        neighbor_as = bgp_neighbor["as"]
+                        bgp_tab.markdown(f"""
+                    - BGP Neighbor {neighbor_id}:
+                        - State:  {neighbor_state}
+                        - AS:  {neighbor_as}
                     """)
-
-                bgp_raw = get_bgp_raw(host=host, username=username, password=password)
-
-                if "address-families" in bgp_raw and "address-family" in bgp_raw["address-families"] and "bgp-route-vrfs" in bgp_raw:
-                    router_id = bgp_raw["address-families"]["address-family"][0]["router-id"]
-                    a_s = bgp_raw["address-families"]["address-family"][0]["local-as"]
-                    active_vrfs = [vrf["vrf"] for vrf in bgp_raw["bgp-route-vrfs"]["bgp-route-vrf"]]
-                else:
-                    router_id = "No Router ID"
-                    a_s = "No AS"
-                    active_vrfs = "No Active VRFs"
-
-                bgp_tab.markdown(f"""
-                - Router ID:  {router_id}
-                - AS:  {a_s}
-                - Active VRFs:  {',  '.join(active_vrfs) if isinstance(active_vrfs, list) else active_vrfs}
-            """)
-                for bgp_neighbor in bgp_raw["neighbors"]["neighbor"]:
-                    neighbor_id = bgp_neighbor["neighbor-id"]
-                    neighbor_state = bgp_neighbor["connection"]["state"]
-                    neighbor_as = bgp_neighbor["as"]
-                    bgp_tab.markdown(f"""
-                - BGP Neighbor {neighbor_id}:
-                    - State:  {neighbor_state}
-                    - AS:  {neighbor_as}
-                """)
+                except KeyError:
+                    bgp_tab.caption("No BGP neighbors found")
 
             else:
                 interfaces_tab.caption("Device is unreachable")
