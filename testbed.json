@@ -1,0 +1,16 @@
+{
+    "devices": [
+        {
+            "name": "csr1",
+            "host": "clab-lab-csr1",
+            "username": "admin",
+            "password": "admin"
+        },
+        {
+            "name": "csr2",
+            "host": "clab-lab-csr2",
+            "username": "admin",
+            "password": "admin"
+        }
+    ]
+}

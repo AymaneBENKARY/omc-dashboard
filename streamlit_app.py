@@ -1,0 +1,309 @@
+import streamlit as st
+import pandas as pd
+import requests
+import json
+from requests.auth import HTTPBasicAuth
+from datetime import datetime
+from pyats.async_ import pcall
+
+def get_interfaces(host, username, password):
+
+    headers = {
+        'Content-Type': 'application/yang-data+json',
+        'Accept': 'application/yang-data+json'
+    }
+
+    url = f"https://{host}:443/restconf/data/ietf-interfaces:interfaces"
+    try:
+        response = requests.get(url, headers=headers, auth=HTTPBasicAuth(username, password), verify=False)
+        json_data = response.json()["ietf-interfaces:interfaces"]["interface"]
+        result = {}
+        for interface in json_data:
+            if interface["enabled"] == True:
+                result[interface["name"]] = "Up"
+            else:
+                result[interface["name"]] = "Down"
+        return result
+
+    except requests.exceptions.ConnectionError:
+        return "N/A"
+    except requests.exceptions.JSONDecodeError:
+        return "No Interfaces Data"
+
+def get_interfaces_raw(host, username, password):
+
+    headers = {
+        'Content-Type': 'application/yang-data+json',
+        'Accept': 'application/yang-data+json'
+    }
+
+    url = f"https://{host}:443/restconf/data/ietf-interfaces:interfaces"
+    try:
+        response = requests.get(url, headers=headers, auth=HTTPBasicAuth(username, password), verify=False)
+        json_data = response.json()["ietf-interfaces:interfaces"]["interface"]
+
+        return json_data
+
+    except requests.exceptions.ConnectionError:
+        return "N/A"
+    except requests.exceptions.JSONDecodeError:
+        return "No Interfaces Data"
+
+def get_host_from_name(name, testbed):
+    for device in testbed["devices"]:
+        if name == device["name"]:
+            return device["host"]
+
+def get_username_from_name(name, testbed):
+    for device in testbed["devices"]:
+        if name == device["name"]:
+            return device["username"]
+
+def get_password_from_name(name, testbed):
+    for device in testbed["devices"]:
+        if name == device["name"]:
+            return device["password"]
+
+def get_ospf(host, username, password):
+
+    headers = {
+        'Content-Type': 'application/yang-data+json',
+        'Accept': 'application/yang-data+json'
+    }
+
+    url = f"https://{host}:443/restconf/data/Cisco-IOS-XE-ospf-oper:ospf-oper-data/ospf-state/ospf-instance"
+    try:
+        response = requests.get(url, headers=headers, auth=HTTPBasicAuth(username, password), verify=False)
+        ospf_data = response.json()['Cisco-IOS-XE-ospf-oper:ospf-instance'][0]['ospf-area'][0]['ospf-interface']
+        result = {}
+        for int in ospf_data:
+            if "ospf-neighbor" in int:
+                result[int["name"]] = len(int["ospf-neighbor"])
+            else:
+                result[int["name"]] = 0
+        return result
+    except requests.exceptions.ConnectionError:
+        return "N/A"
+    except requests.exceptions.JSONDecodeError:
+        return "No OSPF Data"
+
+def get_uptime(host, username, password):
+
+    headers = {
+        'Content-Type': 'application/yang-data+json',
+        'Accept': 'application/yang-data+json'
+    }
+
+    url = f"https://{host}:443/restconf/data/Cisco-IOS-XE-device-hardware-oper:device-hardware-data/device-hardware/device-system-data"
+    try:
+        boot_time = requests.get(url + "/boot-time", headers=headers, auth=HTTPBasicAuth(username, password), verify=False).json()['Cisco-IOS-XE-device-hardware-oper:boot-time']
+        current_time = requests.get(url + "/current-time", headers=headers, auth=HTTPBasicAuth(username, password), verify=False).json()['Cisco-IOS-XE-device-hardware-oper:current-time']
+        boot = datetime.fromisoformat(boot_time)
+        current = datetime.fromisoformat(current_time)
+        uptime = current - boot
+        total_seconds = int(uptime.total_seconds())
+        days, rem = divmod(total_seconds, 86400)
+        hours, rem = divmod(rem, 3600)
+        minutes, seconds = divmod(rem, 60)
+        return f"{days}d {hours}h {minutes}m {seconds}s"
+
+    except requests.exceptions.ConnectionError:
+        return "N/A"
+
+def check_reachebility(host, username, password):
+
+    headers = {
+        'Content-Type': 'application/yang-data+json',
+        'Accept': 'application/yang-data+json'
+    }
+
+    url = f"https://{host}:443/restconf/data/Cisco-IOS-XE-device-hardware-oper:device-hardware-data"
+    try:
+        response = requests.get(url, headers=headers, auth=HTTPBasicAuth(username, password), timeout=(1.5, 3), verify=False)
+        if response.status_code == 200:
+            return True
+        else:
+            return False
+    except requests.exceptions.RequestException:
+        return False
+
+def get_ospf_raw(host, username, password):
+
+    headers = {
+        'Content-Type': 'application/yang-data+json',
+        'Accept': 'application/yang-data+json'
+    }
+
+    url = f"https://{host}:443/restconf/data/Cisco-IOS-XE-ospf-oper:ospf-oper-data/ospf-state/ospf-instance"
+    try:
+        response = requests.get(url, headers=headers, auth=HTTPBasicAuth(username, password), verify=False)
+        ospf_data = response.json()['Cisco-IOS-XE-ospf-oper:ospf-instance'][0]['ospf-area'][0]
+        return ospf_data
+    except requests.exceptions.ConnectionError:
+        return "N/A"
+    except requests.exceptions.JSONDecodeError:
+        return "No OSPF Data"
+
+def get_bgp_raw(host, username, password):
+
+    headers = {
+        'Content-Type': 'application/yang-data+json',
+        'Accept': 'application/yang-data+json'
+    }
+
+    url = f"https://{host}:443/restconf/data/Cisco-IOS-XE-bgp-oper:bgp-state-data"
+    try:
+        response = requests.get(url, headers=headers, auth=HTTPBasicAuth(username, password), verify=False)
+        return response.json()['Cisco-IOS-XE-bgp-oper:bgp-state-data']
+    except requests.exceptions.ConnectionError:
+        return {"error": "Host Unreachable"}
+
+st.title("OMC/NOC Dashboard")
+st.caption("For Telemetry & Triage")
+
+
+with st.container(border=True):
+    st.subheader("Upload Testbed File")
+    uploaded_file = st.file_uploader("Upload a testbed file that contains divces names and credentials", type=["json"])
+if uploaded_file is not None:
+    testbed = json.load(uploaded_file)
+    devices_names = [device["name"] for device in testbed["devices"]]
+
+    if st.session_state.get("last_uploaded_id") != uploaded_file.file_id:
+        st.toast(f"Found {len(testbed["devices"])} devices in testbed", icon="✅")
+        st.session_state.last_uploaded_id = uploaded_file.file_id
+
+    with st.container(border=True):
+        st.subheader("Devices Summary")
+        data = []
+        selected_devices = st.multiselect("Select devices", options=devices_names, default=devices_names)
+        if st.button("Refresh/Get Data"):
+            for device in selected_devices:
+                host = get_host_from_name(device, testbed)
+                username = get_username_from_name(device, testbed)
+                password = get_password_from_name(device, testbed)
+                if check_reachebility(host, username, password):
+                    interfaces = get_interfaces(host, username, password)
+                    ospf = get_ospf(host, username, password)
+                    data.append({
+                        "Name": device,
+                        "Status": "REACHABLE",
+                        "Interfaces Status": ",  ".join(f"{intf} is {state}" for intf, state in interfaces.items()),
+                        "OSPF Neighbors per Interface": ",  ".join(f"{intf}:  {state}" for intf, state in ospf.items()),
+                        "Uptime": get_uptime(host, username, password)
+                    }) 
+                else:
+                    data.append({
+                        "Name": device,
+                        "Status": "UNREACHABLE",
+                        "Interfaces Status": "N/A",
+                        "OSPF Neighbors per Interface": "N/A",
+                        "Uptime": "N/A"
+                    })           
+            df = pd.DataFrame(data)
+            st.dataframe(df)    
+    with st.container(border=True):
+        st.subheader("Device Details")
+        selected_device = st.selectbox("Select a device to view details", options=selected_devices)
+        if selected_device:
+            host = get_host_from_name(selected_device, testbed)
+            username = get_username_from_name(selected_device, testbed)
+            password = get_password_from_name(selected_device, testbed)
+            interfaces_tab, ospf_tab, bgp_tab = st.tabs(["Interfaces", "OSPF", "BGP"])
+            if check_reachebility(host, username, password):   
+                interfaces_raw = get_interfaces_raw(host=host, username=username, password=password)
+                for interface in interfaces_raw:
+                    if "ietf-ip:ipv4" in interface and "address" in interface["ietf-ip:ipv4"]:
+                        for address in interface["ietf-ip:ipv4"]["address"]:
+                            add = address['ip']
+                            mask = address['netmask']
+                    else:
+                        add = "No IPv4 address"
+                        mask = "No IPv4 netmask"
+
+                    if "description" in interface:
+                        desc = interface['description']
+                    else:
+                        desc = "No description"
+
+                    if "ietf-ip:ipv6" in interface and "address" in interface["ietf-ip:ipv6"]:
+                                for address in interface["ietf-ip:ipv6"]["address"]:
+                                    add6 = address['ip']
+                                    mask6 = address['prefix-length']
+                    else:
+                        add6 = "No IPv6 address"
+                        mask6 = "No IPv6 netmask"
+                    interfaces_tab.markdown(f"""
+                    - Interface {interface['name']}:
+                        - Status:  {'Up' if interface['enabled'] else 'Down'}
+                        - IPv4 Address:  {add}
+                        - IPv4 Netmask:  {mask}
+                        - IPv6 Address:  {add6}
+                        - IPv6 Netmask:  {mask6}
+                        - Description:  {desc}
+
+
+                    """)
+
+                ospf_raw = get_ospf_raw(host=host, username=username, password=password)
+                ospf_tab.caption(f"Area ID: {ospf_raw['area-id']}")
+
+                for ospf_int in ospf_raw['ospf-interface']:
+
+                    if "ospf-neighbor" in ospf_int:
+                        neighbor_id = ospf_int['ospf-neighbor'][0]['neighbor-id']
+                        neighbor_address = ospf_int['ospf-neighbor'][0]['address']
+                        neighbor_state = ospf_int['ospf-neighbor'][0]['state']
+                    else:
+                        neighbor_id = "No OSPF Neighbors"
+                        neighbor_address = "No OSPF Neighbors"
+                        neighbor_state = "No OSPF Neighbors"
+
+                    ospf_tab.markdown(f"""
+                    - Interface {ospf_int['name']}:
+                        - Status:  {'Up' if ospf_int['enable'] == True else 'Down'}
+                        - Is Passive:  {'Yes' if ospf_int['passive'] else 'No'}
+                        - Cost:  {ospf_int['cost']}
+                        - Hello Interval:  {ospf_int['hello-interval']}
+                        - Dead Interval: {ospf_int['dead-interval']}
+                        - Neighbor ID:  {neighbor_id}
+                        - Neighbor Address:  {neighbor_address}
+                        - Neighbor State:  {neighbor_state}
+
+
+                    """)
+
+                bgp_raw = get_bgp_raw(host=host, username=username, password=password)
+
+                if "address-families" in bgp_raw and "address-family" in bgp_raw["address-families"] and "bgp-route-vrfs" in bgp_raw:
+                    router_id = bgp_raw["address-families"]["address-family"][0]["router-id"]
+                    a_s = bgp_raw["address-families"]["address-family"][0]["local-as"]
+                    active_vrfs = [vrf["vrf"] for vrf in bgp_raw["bgp-route-vrfs"]["bgp-route-vrf"]]
+                else:
+                    router_id = "No Router ID"
+                    a_s = "No AS"
+                    active_vrfs = "No Active VRFs"
+
+                bgp_tab.markdown(f"""
+                - Router ID:  {router_id}
+                - AS:  {a_s}
+                - Active VRFs:  {',  '.join(active_vrfs) if isinstance(active_vrfs, list) else active_vrfs}
+            """)
+                for bgp_neighbor in bgp_raw["neighbors"]["neighbor"]:
+                    neighbor_id = bgp_neighbor["neighbor-id"]
+                    neighbor_state = bgp_neighbor["connection"]["state"]
+                    neighbor_as = bgp_neighbor["as"]
+                    bgp_tab.markdown(f"""
+                - BGP Neighbor {neighbor_id}:
+                    - State:  {neighbor_state}
+                    - AS:  {neighbor_as}
+                """)
+
+            else:
+                interfaces_tab.caption("Device is unreachable")
+                ospf_tab.caption("Device is unreachable")
+                bgp_tab.caption("Device is unreachable")
+
+
+else:
+    st.session_state.last_uploaded_id = None

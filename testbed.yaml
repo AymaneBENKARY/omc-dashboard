@@ -1,0 +1,59 @@
+testbed:
+  name: my_testbed
+
+devices:
+  R1:
+    os: ios
+    type: router
+    connections:
+      cli:
+        protocol: ssh
+        ip: 172.20.20.2
+    credentials:
+      default:
+        username: admin
+        password: admin
+  R2:
+    os: ios
+    type: router
+    connections:
+      cli:
+        protocol: ssh
+        ip: 172.20.20.3
+    credentials:
+      default:
+        username: admin
+        password: admin
+  R3:
+    os: ios
+    type: router
+    connections:
+      cli:
+        protocol: ssh
+        ip: 172.20.20.4
+    credentials:
+      default:
+        username: admin
+        password: admin
+  R4:
+    os: ios
+    type: router
+    connections:
+      cli:
+        protocol: ssh
+        ip: 172.20.20.5
+    credentials:
+      default:
+        username: admin
+        password: admin
+  R5:
+    os: ios
+    type: router
+    connections:
+      cli:
+        protocol: ssh
+        ip: 172.20.20.6
+    credentials:
+      default:
+        username: admin
+        password: admin
