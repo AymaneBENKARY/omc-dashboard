@@ -159,7 +159,7 @@ def get_bgp_raw(host, username, password):
         return {"error": "Host Unreachable"}
 
 st.title("OMC/NOC Dashboard")
-st.caption("For Telemetry & Triage")
+st.caption("For Monitoring")
 
 
 with st.container(border=True):
@@ -212,7 +212,7 @@ if uploaded_file is not None:
             host = get_host_from_name(selected_device, testbed)
             username = get_username_from_name(selected_device, testbed)
             password = get_password_from_name(selected_device, testbed)
-            interfaces_tab, ospf_tab, bgp_tab = st.tabs(["Interfaces", "OSPF", "BGP"])
+            interfaces_tab, ospf_tab, bgp_tab, snapshot_diff_tab = st.tabs(["Interfaces", "OSPF", "BGP", "Snapshot Diff"])
             if reachability_map[selected_device]:   
                 interfaces_raw = get_interfaces_raw(host=host, username=username, password=password)
                 for interface in interfaces_raw:
@@ -306,6 +306,8 @@ if uploaded_file is not None:
                     """)
                 except KeyError:
                     bgp_tab.caption("No BGP neighbors found")
+
+                snapshot_diff_tab.caption("Snapshot Diff feature is under development")
 
             else:
                 interfaces_tab.caption("Device is unreachable")
