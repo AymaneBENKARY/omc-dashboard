@@ -5,6 +5,7 @@ import json
 from requests.auth import HTTPBasicAuth
 from datetime import datetime
 from pyats.async_ import pcall
+from deepdiff import DeepDiff
 
 def get_interfaces(host, username, password):
 
@@ -158,10 +159,28 @@ def get_bgp_raw(host, username, password):
     except requests.exceptions.ConnectionError:
         return {"error": "Host Unreachable"}
 
+@st.fragment
+def save_snapshot(host, username, password, device_name, type):
+    headers = {
+        'Content-Type': 'application/yang-data+json',
+        'Accept': 'application/yang-data+json'
+    }
+    url = f"https://{host}:443/restconf/data/Cisco-IOS-XE-native:native"
+    try:
+        response = requests.get(url, headers=headers, auth=HTTPBasicAuth(username, password), verify=False)
+        config_data = response.json()
+        if type =="pre":
+            st.session_state["pre"][device_name] = config_data
+        else:
+            st.st.session_state["post"][device_name] = config_data
+    except requests.exceptions.ConnectionError:
+        return "N/A"
+    except requests.exceptions.JSONDecodeError:
+        return "No Config Data"
+
 st.title("OMC/NOC Dashboard")
 st.caption("For Monitoring")
-
-
+############################################## Selection of Testbed File ##############################################
 with st.container(border=True):
     st.subheader("Upload Testbed File")
     uploaded_file = st.file_uploader("Upload a testbed file that contains divces names and credentials", type=["json"])
@@ -175,11 +194,11 @@ if uploaded_file is not None:
     if st.session_state.get("last_uploaded_id") != uploaded_file.file_id:
         st.toast(f"Found {len(testbed["devices"])} devices in testbed", icon="✅")
         st.session_state.last_uploaded_id = uploaded_file.file_id
-
+################################################### Devices Summary #################################################
     with st.container(border=True):
         st.subheader("Devices Summary")
         data = []
-        selected_devices = st.multiselect("Select devices", options=devices_names, default=devices_names)
+        selected_devices = st.multiselect("Select devices", options=devices_names, default=devices_names, key="summury_multiselect")
         if st.button("Refresh/Get Data"):
             for device in selected_devices:
                 host = get_host_from_name(device, testbed)
@@ -204,7 +223,8 @@ if uploaded_file is not None:
                         "Uptime": "N/A"
                     })           
             df = pd.DataFrame(data)
-            st.dataframe(df)    
+            st.dataframe(df)
+################################################ Device Details ##############################################  
     with st.container(border=True):
         st.subheader("Device Details")
         selected_device = st.selectbox("Select a device to view details", options=selected_devices)
@@ -212,8 +232,9 @@ if uploaded_file is not None:
             host = get_host_from_name(selected_device, testbed)
             username = get_username_from_name(selected_device, testbed)
             password = get_password_from_name(selected_device, testbed)
-            interfaces_tab, ospf_tab, bgp_tab, snapshot_diff_tab = st.tabs(["Interfaces", "OSPF", "BGP", "Snapshot Diff"])
-            if reachability_map[selected_device]:   
+            interfaces_tab, ospf_tab, bgp_tab = st.tabs(["Interfaces", "OSPF", "BGP"])
+            if reachability_map[selected_device]:
+############################################### Interfaces Tab ##############################################
                 interfaces_raw = get_interfaces_raw(host=host, username=username, password=password)
                 for interface in interfaces_raw:
                     if "ietf-ip:ipv4" in interface and "address" in interface["ietf-ip:ipv4"]:
@@ -247,7 +268,7 @@ if uploaded_file is not None:
 
 
                     """)
-                
+################################################ OSPF Tab ##############################################
                 ospf_raw = get_ospf_raw(host=host, username=username, password=password)
                 try:
                     ospf_tab.caption(f"Area ID: {ospf_raw['area-id']}")
@@ -277,7 +298,7 @@ if uploaded_file is not None:
                         """)
                 except TypeError:
                     ospf_tab.caption("No OSPF Data Available")
-
+################################################ BGP Tab ##############################################
                 try:
                     bgp_raw = get_bgp_raw(host=host, username=username, password=password)
 
@@ -307,12 +328,38 @@ if uploaded_file is not None:
                 except KeyError:
                     bgp_tab.caption("No BGP neighbors found")
 
-                snapshot_diff_tab.caption("Snapshot Diff feature is under development")
-
             else:
                 interfaces_tab.caption("Device is unreachable")
                 ospf_tab.caption("Device is unreachable")
                 bgp_tab.caption("Device is unreachable")
+################################################ Snapshot Diff ##############################################
+    with st.container(border=True):
+        st.subheader("Snapshot Diff")
+        selected_devices = st.multiselect("Select devices", options=devices_names, default=devices_names, key="diff_multiselect")
+        for device in selected_devices:
+            host = get_host_from_name(device, testbed)
+            username = get_username_from_name(device, testbed)
+            password = get_password_from_name(device, testbed)
+            if f"{device}-pre" not in st.session_state:
+                st.session_state[f"{device}-pre"] = {}
+            if f"{device}-post" not in st.session_state:
+                    st.session_state[f"{device}-post"] = {}
+            if st.button("Get Baseline", key=f"get baseline of {device}"):
+                if reachability_map[device]:
+                    save_snapshot(host=host, username=username, password=password, device_name=device, type="pre")
+                    st.success("Baseline saved")
+                else:
+                    st.error("Device Unreachable")
+
+            if st.button("Get current config", key=f"get config of {device}"):
+                if reachability_map[device]:
+                    save_snapshot(host=host, username=username, password=password, device_name=device, type="post")
+                    st.success("Baseline saved")
+                else:
+                    st.error(" Device Unreachable")
+
+            print(st.session_state[f"{device}-pre"])
+            print(st.session_state[f"{device}-post"])
 
 
 else:

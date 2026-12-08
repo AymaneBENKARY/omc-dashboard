@@ -5,6 +5,7 @@ import json
 import os
 from datetime import datetime
 from rich.console import Console
+from pathlib import Path
 from rich.markdown import Markdown
 
 def get_interfaces_raw(host, username, password):
@@ -161,6 +162,25 @@ def get_ospf_raw(host, username, password):
     except requests.exceptions.JSONDecodeError:
         return "No OSPF Data"
 
+def save_config_snapshot(host, username, password, snapshot_name):
+    headers = {
+        'Content-Type': 'application/yang-data+json',
+        'Accept': 'application/yang-data+json'
+    }
+
+    url = f"https://{host}:443/restconf/data/Cisco-IOS-XE-native:native"
+    try:
+        response = requests.get(url, headers=headers, auth=HTTPBasicAuth(username, password), verify=False)
+        config_data = response.json()
+        file_path = Path(__file__).resolve().parent / (snapshot_name + ".json")
+        with open(file_path, "w") as f:
+            json.dump(config_data, f, indent=4)
+        return f"Snapshot {snapshot_name} saved successfully."
+    except requests.exceptions.ConnectionError:
+        return "N/A"
+    except requests.exceptions.JSONDecodeError:
+        return "No Config Data"
+
 if __name__ == "__main__":
 
     host = "clab-lab-csr1"
@@ -168,40 +188,42 @@ if __name__ == "__main__":
     password = "admin"
 
 
-    ospf_raw = get_ospf_raw(host=host, username=username, password=password)
+    save_config_snapshot(host=host, username=username, password=password, snapshot_name="snapshot1")
+
+    # ospf_raw = get_ospf_raw(host=host, username=username, password=password)
 
 
-    print(f"Area ID: {ospf_raw['area-id']}")
+    # print(f"Area ID: {ospf_raw['area-id']}")
 
 
-    for ospf_int in ospf_raw['ospf-interface']:
+    # for ospf_int in ospf_raw['ospf-interface']:
 
-        if "ospf-neighbor" in ospf_int:
-            neighbor_id = ospf_int['ospf-neighbor'][0]['neighbor-id']
-            neighbor_address = ospf_int['ospf-neighbor'][0]['address']
-            neighbor_state = ospf_int['ospf-neighbor'][0]['state']
-        else:
-            neighbor_id = "No OSPF Neighbors"
-            neighbor_address = "No OSPF Neighbors"
-            neighbor_state = "No OSPF Neighbors"
+    #     if "ospf-neighbor" in ospf_int:
+    #         neighbor_id = ospf_int['ospf-neighbor'][0]['neighbor-id']
+    #         neighbor_address = ospf_int['ospf-neighbor'][0]['address']
+    #         neighbor_state = ospf_int['ospf-neighbor'][0]['state']
+    #     else:
+    #         neighbor_id = "No OSPF Neighbors"
+    #         neighbor_address = "No OSPF Neighbors"
+    #         neighbor_state = "No OSPF Neighbors"
 
         
 
-        console = Console()
-        md_text = f"""
-        - Interface {ospf_int['name']}:
-            - Status: {'Up' if ospf_int['enable'] == True else 'Down'}
-            - Is Passive: {'Yes' if ospf_int['passive'] else 'No'}
-            - Cost: {ospf_int['cost']}
-            - Hello Interval: {ospf_int['hello-interval']}
-            - Dead Interval: {ospf_int['dead-interval']}
-            - Neighbor ID: {neighbor_id}
-            - Neighbor Address: {neighbor_address}
-            - Neighbor State: {neighbor_state}
+    #     console = Console()
+    #     md_text = f"""
+    #     - Interface {ospf_int['name']}:
+    #         - Status: {'Up' if ospf_int['enable'] == True else 'Down'}
+    #         - Is Passive: {'Yes' if ospf_int['passive'] else 'No'}
+    #         - Cost: {ospf_int['cost']}
+    #         - Hello Interval: {ospf_int['hello-interval']}
+    #         - Dead Interval: {ospf_int['dead-interval']}
+    #         - Neighbor ID: {neighbor_id}
+    #         - Neighbor Address: {neighbor_address}
+    #         - Neighbor State: {neighbor_state}
 
 
-        """
-        console.print(Markdown(md_text))
+    #     """
+    #     console.print(Markdown(md_text))
 
     # bgp = get_bgp_raw(host=host, username=username, password=password)
 
