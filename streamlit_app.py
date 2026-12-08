@@ -160,6 +160,125 @@ def get_bgp_raw(host, username, password):
         return {"error": "Host Unreachable"}
 
 @st.fragment
+def show_ospf_details(ospf_raw):
+    try:
+        ospf_tab.caption(f"Area ID: {ospf_raw['area-id']}")
+        for ospf_int in ospf_raw['ospf-interface']:
+
+            if "ospf-neighbor" in ospf_int:
+                neighbor_id = ospf_int['ospf-neighbor'][0]['neighbor-id']
+                neighbor_address = ospf_int['ospf-neighbor'][0]['address']
+                neighbor_state = ospf_int['ospf-neighbor'][0]['state']
+            else:
+                neighbor_id = "No OSPF Neighbors"
+                neighbor_address = "No OSPF Neighbors"
+                neighbor_state = "No OSPF Neighbors"
+
+            ospf_tab.markdown(f"""
+            - Interface {ospf_int['name']}:
+                - Status:  {'Up' if ospf_int['enable'] == True else 'Down'}
+                - Is Passive:  {'Yes' if ospf_int['passive'] else 'No'}
+                - Cost:  {ospf_int['cost']}
+                - Hello Interval:  {ospf_int['hello-interval']}
+                - Dead Interval: {ospf_int['dead-interval']}
+                - Neighbor ID:  {neighbor_id}
+                - Neighbor Address:  {neighbor_address}
+                - Neighbor State:  {neighbor_state}
+
+
+            """)
+    except TypeError:
+        ospf_tab.caption("No OSPF Data Available")
+
+@st.fragment
+def show_bgp_details(bgp_raw):
+    if "address-families" in bgp_raw and "address-family" in bgp_raw["address-families"] and "bgp-route-vrfs" in bgp_raw:
+        router_id = bgp_raw["address-families"]["address-family"][0]["router-id"]
+        a_s = bgp_raw["address-families"]["address-family"][0]["local-as"]
+        active_vrfs = [vrf["vrf"] for vrf in bgp_raw["bgp-route-vrfs"]["bgp-route-vrf"]]
+
+        bgp_tab.markdown(f"""
+                            - Router ID:  {router_id}
+                            - AS:  {a_s}
+                            - Active VRFs:  {',  '.join(active_vrfs) if isinstance(active_vrfs, list) else active_vrfs}
+                        """)
+    else:
+        bgp_tab.caption("No BGP Data found")
+
+    
+    for bgp_neighbor in bgp_raw["neighbors"]["neighbor"]:
+        neighbor_id = bgp_neighbor["neighbor-id"]
+        neighbor_state = bgp_neighbor["connection"]["state"]
+        neighbor_as = bgp_neighbor["as"]
+        bgp_tab.markdown(f"""
+    - BGP Neighbor {neighbor_id}:
+        - State:  {neighbor_state}
+        - AS:  {neighbor_as}
+    """)
+
+@st.fragment
+def show_interfaces_details(interfaces_raw):
+    for interface in interfaces_raw:
+        if "ietf-ip:ipv4" in interface and "address" in interface["ietf-ip:ipv4"]:
+            for address in interface["ietf-ip:ipv4"]["address"]:
+                add = address['ip']
+                mask = address['netmask']
+        else:
+            add = "No IPv4 address"
+            mask = "No IPv4 netmask"
+
+        if "description" in interface:
+            desc = interface['description']
+        else:
+            desc = "No description"
+
+        if "ietf-ip:ipv6" in interface and "address" in interface["ietf-ip:ipv6"]:
+                    for address in interface["ietf-ip:ipv6"]["address"]:
+                        add6 = address['ip']
+                        mask6 = address['prefix-length']
+        else:
+            add6 = "No IPv6 address"
+            mask6 = "No IPv6 netmask"
+        interfaces_tab.markdown(f"""
+        - Interface {interface['name']}:
+            - Status:  {'Up' if interface['enabled'] else 'Down'}
+            - IPv4 Address:  {add}
+            - IPv4 Netmask:  {mask}
+            - IPv6 Address:  {add6}
+            - IPv6 Netmask:  {mask6}
+            - Description:  {desc}
+
+
+        """)
+
+@st.fragment
+def show_devices_summury(selected_devices, testbed, reachability_map):
+    for device in selected_devices:
+        host = get_host_from_name(device, testbed)
+        username = get_username_from_name(device, testbed)
+        password = get_password_from_name(device, testbed)
+        if reachability_map[device]:
+            interfaces = get_interfaces(host, username, password)
+            ospf = get_ospf(host, username, password)
+            data.append({
+                "Name": device,
+                "Status": "REACHABLE",
+                "Interfaces Status": ",  ".join(f"{intf} is {state}" for intf, state in interfaces.items()),
+                "OSPF Neighbors per Interface": ",  ".join(f"{intf}:  {state}" for intf, state in ospf.items()),
+                "Uptime": get_uptime(host, username, password)
+            }) 
+        else:
+            data.append({
+                "Name": device,
+                "Status": "UNREACHABLE",
+                "Interfaces Status": "N/A",
+                "OSPF Neighbors per Interface": "N/A",
+                "Uptime": "N/A"
+            })           
+    df = pd.DataFrame(data)
+    st.dataframe(df)
+
+@st.fragment
 def save_snapshot(host, username, password, device_name, type):
     headers = {
         'Content-Type': 'application/yang-data+json',
@@ -170,13 +289,71 @@ def save_snapshot(host, username, password, device_name, type):
         response = requests.get(url, headers=headers, auth=HTTPBasicAuth(username, password), verify=False)
         config_data = response.json()
         if type =="pre":
-            st.session_state["pre"][device_name] = config_data
-        else:
-            st.st.session_state["post"][device_name] = config_data
+            st.session_state[f"{device_name}-pre"] = config_data
+        if type =="post":
+            st.session_state[f"{device_name}-post"] = config_data
     except requests.exceptions.ConnectionError:
         return "N/A"
     except requests.exceptions.JSONDecodeError:
         return "No Config Data"
+
+@st.fragment
+def save_baseline(selected_devices, testbed):
+    for device in selected_devices:
+        host = get_host_from_name(device, testbed)
+        username = get_username_from_name(device, testbed)
+        password = get_password_from_name(device, testbed)
+        if f"{device}-pre" not in st.session_state:
+            st.session_state[f"{device}-pre"] = {}
+        if reachability_map[device]:
+            save_snapshot(host=host, username=username, password=password, device_name=device, type="pre")
+            st.toast(f"Saved Baseline for {device}", icon="✅")
+        else:
+            st.toast(f"{device} Unreachable", icon="⚠️")
+
+@st.fragment
+def save_current_config(selected_devices, testbed):
+    for device in selected_devices:
+        host = get_host_from_name(device, testbed)
+        username = get_username_from_name(device, testbed)
+        password = get_password_from_name(device, testbed)
+        if f"{device}-podt" not in st.session_state:
+            st.session_state[f"{device}-podt"] = {}
+        if reachability_map[device]:
+            save_snapshot(host=host, username=username, password=password, device_name=device, type="post")
+            st.toast(f"Saved config for {device}", icon="✅")
+        else:
+            st.toast(f"{device} Unreachable", icon="⚠️")
+
+@st.fragment
+def display_diff(selected_devices):
+    for device in selected_devices:
+        if f"{device}-pre" not in st.session_state:
+            st.session_state[f"{device}-pre"] = {}
+        if f"{device}-post" not in st.session_state:
+            st.session_state[f"{device}-post"] = {}
+        diff = DeepDiff(st.session_state[f"{device}-pre"], st.session_state[f"{device}-post"])
+        if diff == {}:
+            st.caption(f"- No  configuration differences found for {device}")
+        else:
+            st.caption(f"- Differences found for {device}:")
+            st.write(diff)
+
+@st.fragment
+def device_selector(devices_names, key):
+    selected_devices = st.multiselect("Select devices", 
+                                      options=devices_names, 
+                                      default=devices_names, 
+                                      key=key
+                                      )
+    return selected_devices
+
+@st.fragment
+def device_box_selcetor(selected_devices):
+    selected_device = st.selectbox("Select a device to view details", 
+                                   options=selected_devices
+                                   )
+    return selected_device
 
 st.title("OMC/NOC Dashboard")
 st.caption("For Monitoring")
@@ -198,36 +375,13 @@ if uploaded_file is not None:
     with st.container(border=True):
         st.subheader("Devices Summary")
         data = []
-        selected_devices = st.multiselect("Select devices", options=devices_names, default=devices_names, key="summury_multiselect")
+        selected_devices = device_selector(devices_names, "summury_multiselect")
         if st.button("Refresh/Get Data"):
-            for device in selected_devices:
-                host = get_host_from_name(device, testbed)
-                username = get_username_from_name(device, testbed)
-                password = get_password_from_name(device, testbed)
-                if reachability_map[device]:
-                    interfaces = get_interfaces(host, username, password)
-                    ospf = get_ospf(host, username, password)
-                    data.append({
-                        "Name": device,
-                        "Status": "REACHABLE",
-                        "Interfaces Status": ",  ".join(f"{intf} is {state}" for intf, state in interfaces.items()),
-                        "OSPF Neighbors per Interface": ",  ".join(f"{intf}:  {state}" for intf, state in ospf.items()),
-                        "Uptime": get_uptime(host, username, password)
-                    }) 
-                else:
-                    data.append({
-                        "Name": device,
-                        "Status": "UNREACHABLE",
-                        "Interfaces Status": "N/A",
-                        "OSPF Neighbors per Interface": "N/A",
-                        "Uptime": "N/A"
-                    })           
-            df = pd.DataFrame(data)
-            st.dataframe(df)
+            show_devices_summury(selected_devices, testbed, reachability_map)
 ################################################ Device Details ##############################################  
     with st.container(border=True):
         st.subheader("Device Details")
-        selected_device = st.selectbox("Select a device to view details", options=selected_devices)
+        selected_device = device_box_selcetor(selected_devices)
         if selected_device:
             host = get_host_from_name(selected_device, testbed)
             username = get_username_from_name(selected_device, testbed)
@@ -236,98 +390,17 @@ if uploaded_file is not None:
             if reachability_map[selected_device]:
 ############################################### Interfaces Tab ##############################################
                 interfaces_raw = get_interfaces_raw(host=host, username=username, password=password)
-                for interface in interfaces_raw:
-                    if "ietf-ip:ipv4" in interface and "address" in interface["ietf-ip:ipv4"]:
-                        for address in interface["ietf-ip:ipv4"]["address"]:
-                            add = address['ip']
-                            mask = address['netmask']
-                    else:
-                        add = "No IPv4 address"
-                        mask = "No IPv4 netmask"
-
-                    if "description" in interface:
-                        desc = interface['description']
-                    else:
-                        desc = "No description"
-
-                    if "ietf-ip:ipv6" in interface and "address" in interface["ietf-ip:ipv6"]:
-                                for address in interface["ietf-ip:ipv6"]["address"]:
-                                    add6 = address['ip']
-                                    mask6 = address['prefix-length']
-                    else:
-                        add6 = "No IPv6 address"
-                        mask6 = "No IPv6 netmask"
-                    interfaces_tab.markdown(f"""
-                    - Interface {interface['name']}:
-                        - Status:  {'Up' if interface['enabled'] else 'Down'}
-                        - IPv4 Address:  {add}
-                        - IPv4 Netmask:  {mask}
-                        - IPv6 Address:  {add6}
-                        - IPv6 Netmask:  {mask6}
-                        - Description:  {desc}
-
-
-                    """)
+                show_interfaces_details(interfaces_raw)
 ################################################ OSPF Tab ##############################################
                 ospf_raw = get_ospf_raw(host=host, username=username, password=password)
-                try:
-                    ospf_tab.caption(f"Area ID: {ospf_raw['area-id']}")
-                    for ospf_int in ospf_raw['ospf-interface']:
-
-                        if "ospf-neighbor" in ospf_int:
-                            neighbor_id = ospf_int['ospf-neighbor'][0]['neighbor-id']
-                            neighbor_address = ospf_int['ospf-neighbor'][0]['address']
-                            neighbor_state = ospf_int['ospf-neighbor'][0]['state']
-                        else:
-                            neighbor_id = "No OSPF Neighbors"
-                            neighbor_address = "No OSPF Neighbors"
-                            neighbor_state = "No OSPF Neighbors"
-
-                        ospf_tab.markdown(f"""
-                        - Interface {ospf_int['name']}:
-                            - Status:  {'Up' if ospf_int['enable'] == True else 'Down'}
-                            - Is Passive:  {'Yes' if ospf_int['passive'] else 'No'}
-                            - Cost:  {ospf_int['cost']}
-                            - Hello Interval:  {ospf_int['hello-interval']}
-                            - Dead Interval: {ospf_int['dead-interval']}
-                            - Neighbor ID:  {neighbor_id}
-                            - Neighbor Address:  {neighbor_address}
-                            - Neighbor State:  {neighbor_state}
-
-
-                        """)
-                except TypeError:
-                    ospf_tab.caption("No OSPF Data Available")
+                show_ospf_details(ospf_raw)
 ################################################ BGP Tab ##############################################
                 try:
                     bgp_raw = get_bgp_raw(host=host, username=username, password=password)
-
-                    if "address-families" in bgp_raw and "address-family" in bgp_raw["address-families"] and "bgp-route-vrfs" in bgp_raw:
-                        router_id = bgp_raw["address-families"]["address-family"][0]["router-id"]
-                        a_s = bgp_raw["address-families"]["address-family"][0]["local-as"]
-                        active_vrfs = [vrf["vrf"] for vrf in bgp_raw["bgp-route-vrfs"]["bgp-route-vrf"]]
-
-                        bgp_tab.markdown(f"""
-                                            - Router ID:  {router_id}
-                                            - AS:  {a_s}
-                                            - Active VRFs:  {',  '.join(active_vrfs) if isinstance(active_vrfs, list) else active_vrfs}
-                                        """)
-                    else:
-                        bgp_tab.caption("No BGP Data found")
-
-                    
-                    for bgp_neighbor in bgp_raw["neighbors"]["neighbor"]:
-                        neighbor_id = bgp_neighbor["neighbor-id"]
-                        neighbor_state = bgp_neighbor["connection"]["state"]
-                        neighbor_as = bgp_neighbor["as"]
-                        bgp_tab.markdown(f"""
-                    - BGP Neighbor {neighbor_id}:
-                        - State:  {neighbor_state}
-                        - AS:  {neighbor_as}
-                    """)
+                    show_bgp_details(bgp_raw)
                 except KeyError:
                     bgp_tab.caption("No BGP neighbors found")
-
+#########################################################################################################
             else:
                 interfaces_tab.caption("Device is unreachable")
                 ospf_tab.caption("Device is unreachable")
@@ -335,31 +408,22 @@ if uploaded_file is not None:
 ################################################ Snapshot Diff ##############################################
     with st.container(border=True):
         st.subheader("Snapshot Diff")
-        selected_devices = st.multiselect("Select devices", options=devices_names, default=devices_names, key="diff_multiselect")
-        for device in selected_devices:
-            host = get_host_from_name(device, testbed)
-            username = get_username_from_name(device, testbed)
-            password = get_password_from_name(device, testbed)
-            if f"{device}-pre" not in st.session_state:
-                st.session_state[f"{device}-pre"] = {}
-            if f"{device}-post" not in st.session_state:
-                    st.session_state[f"{device}-post"] = {}
-            if st.button("Get Baseline", key=f"get baseline of {device}"):
-                if reachability_map[device]:
-                    save_snapshot(host=host, username=username, password=password, device_name=device, type="pre")
-                    st.success("Baseline saved")
-                else:
-                    st.error("Device Unreachable")
+        selected_devices = device_selector(devices_names, "diff_multiselect")
+        
+        with st.container(horizontal=True):
+            btn1 = st.button("Get Baseline", key=f"get baseline")
+            btn2 = st.button("Get current config", key=f"get current config")
+            btn3 = st.button("Get Diff", key="get diff")
+        
+        if btn1:
+            save_baseline(selected_devices, testbed)
 
-            if st.button("Get current config", key=f"get config of {device}"):
-                if reachability_map[device]:
-                    save_snapshot(host=host, username=username, password=password, device_name=device, type="post")
-                    st.success("Baseline saved")
-                else:
-                    st.error(" Device Unreachable")
+        if btn2:
+            save_current_config(selected_devices, testbed)
 
-            print(st.session_state[f"{device}-pre"])
-            print(st.session_state[f"{device}-post"])
+        if btn3:
+            display_diff(selected_devices)
+
 
 
 else:
