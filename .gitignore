@@ -1,8 +1,1 @@
 .venv
-layout.txt
-connect_test.py
-genie_app.py
-restconf_example.py
-snapshot1.json
-restconf_example.py
-.gitignore

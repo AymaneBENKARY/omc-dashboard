@@ -205,16 +205,18 @@ def show_bgp_details(bgp_raw):
     else:
         bgp_tab.caption("No BGP Data found")
 
-    
-    for bgp_neighbor in bgp_raw["neighbors"]["neighbor"]:
-        neighbor_id = bgp_neighbor["neighbor-id"]
-        neighbor_state = bgp_neighbor["connection"]["state"]
-        neighbor_as = bgp_neighbor["as"]
-        bgp_tab.markdown(f"""
-    - BGP Neighbor {neighbor_id}:
-        - State:  {neighbor_state}
-        - AS:  {neighbor_as}
-    """)
+    if "neighbors" in bgp_raw:
+        for bgp_neighbor in bgp_raw["neighbors"]["neighbor"]:
+            neighbor_id = bgp_neighbor["neighbor-id"]
+            neighbor_state = bgp_neighbor["connection"]["state"]
+            neighbor_as = bgp_neighbor["as"]
+            bgp_tab.markdown(f"""
+        - BGP Neighbor {neighbor_id}:
+            - State:  {neighbor_state}
+            - AS:  {neighbor_as}
+        """)
+    else:
+        bgp_tab.markdown("No BGP neighbor data")
 
 @st.fragment
 def show_interfaces_details(interfaces_raw):
@@ -341,19 +343,13 @@ def display_diff(selected_devices):
 
 @st.fragment
 def device_selector(devices_names, key):
-    selected_devices = st.multiselect("Select devices", 
+    selected_devices = st.multiselect("Select device(s)", 
                                       options=devices_names, 
                                       default=devices_names, 
                                       key=key
                                       )
     return selected_devices
 
-@st.fragment
-def device_box_selcetor(selected_devices):
-    selected_device = st.selectbox("Select a device to view details", 
-                                   options=selected_devices
-                                   )
-    return selected_device
 
 st.title("OMC/NOC Dashboard")
 st.caption("For Monitoring")
@@ -376,12 +372,12 @@ if uploaded_file is not None:
         st.subheader("Devices Summary")
         data = []
         selected_devices = device_selector(devices_names, "summury_multiselect")
-        if st.button("Refresh/Get Data"):
+        if st.button("Get/Refresh Data"):
             show_devices_summury(selected_devices, testbed, reachability_map)
 ################################################ Device Details ##############################################  
     with st.container(border=True):
         st.subheader("Device Details")
-        selected_device = device_box_selcetor(selected_devices)
+        selected_device = st.selectbox("Select a device to view details", options=selected_devices)
         if selected_device:
             host = get_host_from_name(selected_device, testbed)
             username = get_username_from_name(selected_device, testbed)
@@ -411,9 +407,9 @@ if uploaded_file is not None:
         selected_devices = device_selector(devices_names, "diff_multiselect")
         
         with st.container(horizontal=True):
-            btn1 = st.button("Get Baseline", key=f"get baseline")
-            btn2 = st.button("Get current config", key=f"get current config")
-            btn3 = st.button("Get Diff", key="get diff")
+            btn1 = st.button("Save Baseline", key=f"get baseline")
+            btn2 = st.button("Save current config", key=f"get current config")
+            btn3 = st.button("Show Diff", key="get diff")
         
         if btn1:
             save_baseline(selected_devices, testbed)
