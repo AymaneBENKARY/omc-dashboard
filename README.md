@@ -59,4 +59,5 @@ Once the app opens:
 * `topology/csr-lab.clab.yml` — Sample Containerlab topology with CPU limits/pinning for CSR1000v nodes.
 * `testbed/testbed.example.json` — Example testbed schema (sanitized)(replace hostand credentials with yours).
 * `requirements.txt` — Python dependencies (streamlit, pandas, requests, etc.).
+* `.streamlit/config.toml` — Default Streamlit theme and UI configuration.
 * `images/` — Dashboard screenshots.
