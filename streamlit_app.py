@@ -262,11 +262,12 @@ def show_devices_summury(selected_devices, testbed, reachability_map):
         if reachability_map[device]:
             interfaces = get_interfaces(host, username, password)
             ospf = get_ospf(host, username, password)
+            print(ospf)
             data.append({
                 "Name": device,
                 "Status": "REACHABLE",
                 "Interfaces Status": ",  ".join(f"{intf} is {state}" for intf, state in interfaces.items()),
-                "OSPF Neighbors per Interface": ",  ".join(f"{intf}:  {state}" for intf, state in ospf.items()),
+                "OSPF Neighbors per Interface": ",  ".join(f"{intf}:  {state}" for intf, state in ospf.items()) if ospf != "No OSPF Data" else "No OSPF Data",
                 "Uptime": get_uptime(host, username, password)
             }) 
         else:
@@ -342,7 +343,7 @@ def display_diff(selected_devices):
             st.write(diff)
 
 @st.fragment
-def device_selector(devices_names, key):
+def summury_device_selector(devices_names, key):
     selected_devices = st.multiselect("Select device(s)", 
                                       options=devices_names, 
                                       default=devices_names, 
@@ -350,12 +351,102 @@ def device_selector(devices_names, key):
                                       )
     return selected_devices
 
+@st.fragment
+def diff_device_selector(devices_names, key):
+    selected_devices = st.multiselect("Select device(s)", 
+                                      options=devices_names, 
+                                      default=devices_names, 
+                                      key=key
+                                      )
+    return selected_devices
+
+@st.fragment
+def flatten_config(obj) -> dict[str, str]:
+    result: dict[str, str] = {}
+    stack: list[tuple[str, object]] = [("", obj)]
+
+    while stack:
+        prefix, current = stack.pop()
+
+        if isinstance(current, dict):
+            for k, v in reversed(list(current.items())):
+                path = f"{prefix}.{k}" if prefix else str(k)
+                stack.append((path, v))
+        elif isinstance(current, list):
+            for i in range(len(current) - 1, -1, -1):
+                stack.append((f"{prefix}[{i}]", current[i]))
+        else:
+            result[prefix] = str(current)
+
+    return result
+
+@st.fragment
+def diff_native_configs(baseline_native: dict, current_native: dict) -> list[dict]:
+    base_flat = flatten_config(baseline_native)
+    curr_flat = flatten_config(current_native)
+
+    rows = []
+    for path in sorted(set(base_flat) | set(curr_flat)):
+        b_val = base_flat.get(path)
+        c_val = curr_flat.get(path)
+
+        if b_val is None:
+            rows.append({"change": "ADDED", "path": path, "before": "", "after": c_val})
+        elif c_val is None:
+            rows.append({"change": "REMOVED", "path": path, "before": b_val, "after": ""})
+        elif b_val != c_val:
+            rows.append({"change": "CHANGED", "path": path, "before": b_val, "after": c_val})
+
+    return rows
+
+@st.fragment
+def render_config_diff(baseline_native: dict, current_native: dict, device_name):
+    diffs = diff_native_configs(baseline_native, current_native)
+
+    if not diffs:
+        st.success("No configuration changes detected between baseline and current snapshot.")
+        return
+
+    df = pd.DataFrame(diffs)
+
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Total Changes", len(df))
+    c2.metric("Added", int((df["change"] == "ADDED").sum()))
+    c3.metric("Changed", int((df["change"] == "CHANGED").sum()))
+    c4.metric("Removed", int((df["change"] == "REMOVED").sum()))
+
+    filter_types = st.multiselect(
+        "Filter change type",
+        options=["ADDED", "CHANGED", "REMOVED"],
+        default=["ADDED", "CHANGED", "REMOVED"],
+        key=f"diff_change_type_filter_{device_name}",
+    )
+    search_term = st.text_input("Filter path or value", value="", key=f"diff_search_input_{device_name}").strip().lower()
+
+    filtered = df[df["change"].isin(filter_types)]
+    if search_term:
+        mask = (
+            filtered["path"].str.lower().str.contains(search_term, na=False)
+            | filtered["before"].str.lower().str.contains(search_term, na=False)
+            | filtered["after"].str.lower().str.contains(search_term, na=False)
+        )
+        filtered = filtered[mask]
+
+    st.dataframe(filtered, use_container_width=True, hide_index=True)
+
+    with st.expander("Inspect Raw Baseline vs. Current JSON"):
+        col_left, col_right = st.columns(2)
+        with col_left:
+            st.caption("Baseline (`Cisco-IOS-XE-native:native`)")
+            st.json(baseline_native, expanded=False)
+        with col_right:
+            st.caption("Current (`Cisco-IOS-XE-native:native`)")
+            st.json(current_native, expanded=False)
 
 st.title("OMC/NOC Dashboard")
-st.caption("For Monitoring")
 ############################################## Selection of Testbed File ##############################################
 with st.container(border=True):
-    st.subheader("Upload Testbed File")
+    st.header("Upload Testbed File")
     uploaded_file = st.file_uploader("Upload a testbed file that contains divces names and credentials", type=["json"])
 if uploaded_file is not None:
     testbed = json.load(uploaded_file)
@@ -367,16 +458,16 @@ if uploaded_file is not None:
     if st.session_state.get("last_uploaded_id") != uploaded_file.file_id:
         st.toast(f"Found {len(testbed["devices"])} devices in testbed", icon="✅")
         st.session_state.last_uploaded_id = uploaded_file.file_id
-################################################### Devices Summary #################################################
+################################################### Fleet Overview #################################################
     with st.container(border=True):
-        st.subheader("Devices Summary")
+        st.header("Fleet Overview")
         data = []
-        selected_devices = device_selector(devices_names, "summury_multiselect")
+        selected_devices = summury_device_selector(devices_names, "summury_multiselect")
         if st.button("Get/Refresh Data"):
             show_devices_summury(selected_devices, testbed, reachability_map)
-################################################ Device Details ##############################################  
+################################################ Device Inspector ##############################################  
     with st.container(border=True):
-        st.subheader("Device Details")
+        st.header("Device Inspector")
         selected_device = st.selectbox("Select a device to view details", options=selected_devices)
         if selected_device:
             host = get_host_from_name(selected_device, testbed)
@@ -401,15 +492,15 @@ if uploaded_file is not None:
                 interfaces_tab.caption("Device is unreachable")
                 ospf_tab.caption("Device is unreachable")
                 bgp_tab.caption("Device is unreachable")
-################################################ Snapshot Diff ##############################################
+################################################ Configuration & State Diff ##############################################
     with st.container(border=True):
-        st.subheader("Snapshot Diff")
-        selected_devices = device_selector(devices_names, "diff_multiselect")
+        st.header("Configuration & State Diff")
+        selected_devices = diff_device_selector(devices_names, "diff_multiselect")
         
         with st.container(horizontal=True):
             btn1 = st.button("Save Baseline", key=f"get baseline")
-            btn2 = st.button("Save current config", key=f"get current config")
-            btn3 = st.button("Show Diff", key="get diff")
+            btn2 = st.button("Save Current", key=f"get current config")
+            btn3 = st.button("Compare Configuration", key="get diff")
         
         if btn1:
             save_baseline(selected_devices, testbed)
@@ -418,7 +509,16 @@ if uploaded_file is not None:
             save_current_config(selected_devices, testbed)
 
         if btn3:
-            display_diff(selected_devices)
+            for device in selected_devices:
+                st.subheader(f"{device}:")
+
+                if f"{device}-pre" not in st.session_state:
+                    st.session_state[f"{device}-pre"] = {}
+                if f"{device}-post" not in st.session_state:
+                    st.session_state[f"{device}-post"] = {}
+                render_config_diff(st.session_state[f"{device}-pre"], st.session_state[f"{device}-post"], device)
+
+                st.divider()
 
 
 
