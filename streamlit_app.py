@@ -241,17 +241,17 @@ def show_interfaces_details(interfaces_raw):
         else:
             add6 = "No IPv6 address"
             mask6 = "No IPv6 netmask"
-        interfaces_tab.markdown(f"""
-        - Interface {interface['name']}:
+        
+        with interfaces_tab:
+            with st.expander(f"Interface {interface['name']}", expanded=False):
+                st.markdown(f"""
             - Status:  {'Up' if interface['enabled'] else 'Down'}
             - IPv4 Address:  {add}
             - IPv4 Netmask:  {mask}
             - IPv6 Address:  {add6}
             - IPv6 Netmask:  {mask6}
             - Description:  {desc}
-
-
-        """)
+                """)
 
 @st.fragment
 def show_devices_summury(selected_devices, testbed, reachability_map):
@@ -509,16 +509,17 @@ if uploaded_file is not None:
             save_current_config(selected_devices, testbed)
 
         if btn3:
-            for device in selected_devices:
-                st.subheader(f"{device}:")
-
-                if f"{device}-pre" not in st.session_state:
-                    st.session_state[f"{device}-pre"] = {}
-                if f"{device}-post" not in st.session_state:
-                    st.session_state[f"{device}-post"] = {}
-                render_config_diff(st.session_state[f"{device}-pre"], st.session_state[f"{device}-post"], device)
-
-                st.divider()
+            
+            devices_tabs = st.tabs(selected_devices)
+            for device, tab in zip(selected_devices, devices_tabs):
+                with tab:
+                    st.subheader(f"{device}:")
+                    if f"{device}-pre" not in st.session_state:
+                        st.session_state[f"{device}-pre"] = {}
+                    if f"{device}-post" not in st.session_state:
+                        st.session_state[f"{device}-post"] = {}
+                    render_config_diff(st.session_state[f"{device}-pre"], st.session_state[f"{device}-post"], device)
+                
 
 
 

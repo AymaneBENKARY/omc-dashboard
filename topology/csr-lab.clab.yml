@@ -1,0 +1,14 @@
+name: lab
+
+topology:
+  nodes:
+    csr1:
+      kind: cisco_csr1000v
+      cpu-set: 0-1
+      image: vrnetlab/cisco_csr1000v:17.03.03
+    csr2:
+      kind: cisco_csr1000v
+      cpu-set: 2-3
+      image: vrnetlab/cisco_csr1000v:17.03.03
+
+  links: [{ endpoints: ["csr1:eth1", "csr2:eth1"] }]
