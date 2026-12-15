@@ -5,7 +5,6 @@ import json
 from requests.auth import HTTPBasicAuth
 from datetime import datetime
 from pyats.async_ import pcall
-from deepdiff import DeepDiff
 
 def get_interfaces(host, username, password):
 
@@ -329,20 +328,6 @@ def save_current_config(selected_devices, testbed):
             st.toast(f"{device} Unreachable", icon="⚠️")
 
 @st.fragment
-def display_diff(selected_devices):
-    for device in selected_devices:
-        if f"{device}-pre" not in st.session_state:
-            st.session_state[f"{device}-pre"] = {}
-        if f"{device}-post" not in st.session_state:
-            st.session_state[f"{device}-post"] = {}
-        diff = DeepDiff(st.session_state[f"{device}-pre"], st.session_state[f"{device}-post"])
-        if diff == {}:
-            st.caption(f"- No  configuration differences found for {device}")
-        else:
-            st.caption(f"- Differences found for {device}:")
-            st.write(diff)
-
-@st.fragment
 def summury_device_selector(devices_names, key):
     selected_devices = st.multiselect("Select device(s)", 
                                       options=devices_names, 
@@ -520,8 +505,5 @@ if uploaded_file is not None:
                         st.session_state[f"{device}-post"] = {}
                     render_config_diff(st.session_state[f"{device}-pre"], st.session_state[f"{device}-post"], device)
                 
-
-
-
 else:
     st.session_state.last_uploaded_id = None

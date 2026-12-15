@@ -4,7 +4,7 @@ An interactive dashboard (made by Streamlit) for monitoring network devices over
 
 ## Dashboard Preview
 
-![OMC Dashboard showing testbed upload, Fleet Overview, Device Inspector, and Configuration & State Diff](images/dashboard-screenshot-1.png)
+![OMC Dashboard showing testbed upload, Fleet Overview, Device Inspector, and Configuration & State Diff](screenshots/dashboard-screenshot-1.png)
 
 ## Key Features
 
