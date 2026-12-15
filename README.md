@@ -60,4 +60,4 @@ Once the app opens:
 * `testbed/testbed.example.json` — Example testbed schema (sanitized)(replace hostand credentials with yours).
 * `requirements.txt` — Python dependencies (streamlit, pandas, requests, etc.).
 * `.streamlit/config.toml` — Default Streamlit theme and UI configuration.
-* `images/` — Dashboard screenshots.
+* `screenshots/` — Dashboard screenshots.
